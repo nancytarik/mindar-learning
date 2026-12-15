@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>محطة القرار الذكية | الواقع المعزز</title>
+<script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#08182c;color:#fff;font-family:Arial,sans-serif;overflow:hidden}#camera{position:fixed;inset:0;overflow:hidden}a-scene{position:absolute!important;width:100%!important;height:100%!important}#top{position:fixed;top:8px;left:10px;right:10px;z-index:5;padding:10px;background:#102b46f5;border:1px solid #4f859d;border-radius:15px;text-align:center;pointer-events:none}#top b{font-size:17px}#tracking{font-size:12px;color:#c2e5ee;margin-top:5px}#controls{position:fixed;bottom:0;left:0;right:0;z-index:6;background:#10263bf9;border:1px solid #416282;border-radius:20px 20px 0 0;padding:10px 12px max(10px,env(safe-area-inset-bottom));box-shadow:0 -5px 25px #0006}button,input{font:inherit;border-radius:10px;padding:9px 11px;border:0}button{background:#294966;color:#fff;font-weight:bold;cursor:pointer}button:disabled{opacity:.38}button.selected{background:#6850ce;outline:1px solid #c4b8ff}input[type=number]{width:64px;border:1px solid #7696b4;background:#f2f7ff;color:#132f4c;text-align:center;direction:ltr}.row{display:flex;gap:7px;align-items:center;margin-bottom:8px;flex-wrap:wrap}.main{background:#087c90;flex:1;min-width:110px}.small{font-size:12px}#zoom{flex:1;min-width:65px;padding:0;accent-color:#b6a0ff}#zoomValue{direction:ltr;min-width:37px;color:#c6baff}#stage{background:#193850;border-radius:10px;padding:9px;font-size:13px;min-height:35px;border-inline-start:3px solid #65d0e7}#startBox{position:fixed;z-index:9;top:24%;left:16px;right:16px;max-width:420px;margin:auto;background:#f5f8ff;color:#163651;border-radius:20px;padding:23px;text-align:center;box-shadow:0 8px 40px #0005}#startBox p{line-height:1.7}#err{font-size:13px;color:#a12d3a}[hidden],.a-enter-vr,.a-enter-ar,.a-enter-vr-button,.a-enter-ar-button{display:none!important}@media(max-width:360px){button,input{padding:8px}.row{gap:5px}}
+</style>
+</head>
+<body>
+<div id="camera"><a-scene id="scene" embedded mindar-image="imageTargetSrc: ./targets.mind; autoStart: false; uiLoading: no; uiScanning: no; uiError: no" color-space="sRGB" renderer="colorManagement: true; alpha: true; antialias: true" vr-mode-ui="enabled: false" loading-screen="enabled: false" device-orientation-permission-ui="enabled: false"><a-camera position="0 0 0" look-controls="enabled: false"></a-camera><a-entity id="anchor" mindar-image-target="targetIndex: 0"></a-entity></a-scene></div>
+<div id="top"><b>محطة القرار الذكية</b><div id="tracking">التفرع الشرطي • وجّه الكاميرا إلى بطاقة الدرس</div></div>
+<div id="startBox"><h2>كيف تختار الخوارزمية مسارها؟</h2><p>امسح البطاقة داخل شرح المثال. غيّر الدرجة، وتوقّع النتيجة، ثم شاهد كيف تفتح بوابة القرار ويوجَّه الإدخال إلى المسار المناسب.</p><button id="start">تشغيل الكاميرا</button><p id="err" role="alert"></p></div>
+<div id="controls"><div class="row small"><label for="zoom">حجم المشهد</label><input id="zoom" type="range" min="1" max="3" step="0.1" value="2.1"><output id="zoomValue">2.1×</output></div><div class="row"><label for="grade">الدرجة</label><input id="grade" type="number" min="0" max="100" value="75"><button data-grade="40">40</button><button data-grade="50">50</button><button data-grade="75">75</button></div><div class="row"><button id="play" class="main" disabled>شاهد التنفيذ</button><button id="next" disabled>خطوة</button><button id="reset" disabled>إعادة</button></div><div id="stage" aria-live="polite">امسح بطاقة الدرس للبدء.</div></div>
+<script>
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id),scene=$('scene'),anchor=$('anchor');
+let T,root,ready=false,found=false,grade=75,step=0,timer=null,motion=null,gateMotion=null;
+let token,inputSign,decisionSign,yesSign,noSign,leftDoor,rightDoor,led,upperRail,yesRail,noRail,yesPod,noPod;
+const C={blue:'#43d8f4',violet:'#bda4ff',green:'#42efab',red:'#ff7587',off:'#60798e',ink:'#102842'};
+function logic(g,s){return {pass:g>=50,checked:s>=1,route:s>=2,done:s>=3};}
+function material(color,emission=0){return new T.MeshStandardMaterial({color,metalness:.20,roughness:.40,emissive:emission?color:0x000000,emissiveIntensity:emission});}
+function addBox(parent,w,h,d,x,y,z,color,emission=0){const m=new T.Mesh(new T.BoxGeometry(w,h,d),material(color,emission));m.position.set(x,y,z);parent.add(m);return m;}
+function roundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function text(ctx,s,x,y,size,color,dir='rtl',weight='bold'){ctx.font=weight+' '+size+'px Arial,sans-serif';ctx.textBaseline='middle';ctx.textAlign='center';ctx.direction=dir;ctx.fillStyle=color;ctx.fillText(s,x,y,ctx.canvas.width-24);}
+function sign(parent,x,y,z,w,h){const canvas=document.createElement('canvas');canvas.width=768;canvas.height=Math.round(768*h/w);const ctx=canvas.getContext('2d');const tex=new T.CanvasTexture(canvas);if(T.SRGBColorSpace)tex.colorSpace=T.SRGBColorSpace;else tex.encoding=T.sRGBEncoding;const face=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:tex,transparent:true,alphaTest:.5}));face.position.set(x,y,z);parent.add(face);
+return (lines,accent,bg='#102842')=>{const W=canvas.width,H=canvas.height;ctx.clearRect(0,0,W,H);roundRect(ctx,4,4,W-8,H-8,Math.min(50,H*.16));ctx.fillStyle=bg;ctx.fill();ctx.strokeStyle=accent;ctx.lineWidth=9;ctx.stroke();for(const l of lines)text(ctx,l.t,W/2,H*l.y,Math.round(H*l.s),l.c||'#fff',l.dir||'rtl');tex.needsUpdate=true;};}
+function pipe(points){const meshes=[];for(let i=1;i<points.length;i++){let a=new T.Vector3(...points[i-1]),b=new T.Vector3(...points[i]),v=b.clone().sub(a);const m=new T.Mesh(new T.CylinderGeometry(.012,.012,v.length(),12),material(C.off));m.position.copy(a.clone().add(b).multiplyScalar(.5));m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),v.normalize());root.add(m);meshes.push(m);}return meshes;}
+function lightRail(arr,on,color){arr.forEach(m=>{m.material.color.set(on?color:C.off);m.material.emissive.set(on?color:0x000000);m.material.emissiveIntensity=on?.85:0;});}
+function lamp(x,y,z){const m=new T.Mesh(new T.SphereGeometry(.018,16,12),material(C.off));m.position.set(x,y,z);root.add(m);return m;}
+function switchLamp(m,on,col){m.material.color.set(on?col:C.off);m.material.emissive.set(on?col:0x000000);m.material.emissiveIntensity=on?1:0;}
+function pod(x){const group=new T.Group();group.position.set(x,-.405,.04);root.add(group);addBox(group,.31,.15,.07,0,0,0,'#1b3b55');const trim=addBox(group,.32,.016,.09,0,-.075,.002,C.off);const panel=sign(group,0,.004,.047,.285,.125);return {panel,trim};}
+function podPaint(p,label,active,col){p.panel([{t:label,y:.46,s:.45,c:active?'#fff':'#b9c8d6'}],active?col:C.off,active?(col===C.green?'#12543d':'#682e43'):'#142b40');p.trim.material.color.set(active?col:C.off);p.trim.material.emissive.set(active?col:0x000000);p.trim.material.emissiveIntensity=active?.85:0;}
+function build(){if(ready)return;T=AFRAME.THREE;root=new T.Group();root.scale.setScalar(Number($('zoom').value));anchor.object3D.add(root);root.add(new T.HemisphereLight(0xe8f6ff,0x526581,1.7));let l=new T.DirectionalLight(0xffffff,1.4);l.position.set(-1,1,3);root.add(l);
+// Grade reader: a physical housing, with its entire label painted onto one face.
+addBox(root,.46,.155,.07,0,.43,.04,'#164965');inputSign=sign(root,0,.43,.085,.435,.145);
+// Gate: top control panel and a physical opening with twin motorized panels.
+addBox(root,.57,.16,.09,0,.20,.045,'#3c3978');decisionSign=sign(root,0,.20,.10,.54,.145);
+for(const x of [-.245,.245]){addBox(root,.075,.225,.12,x,.012,.065,'#424b79');addBox(root,.018,.205,.015,x,.012,.132,'#72c8e6',.25);addBox(root,.105,.025,.14,x,-.105,.065,'#29445f');}
+addBox(root,.48,.029,.12,0,.115,.065,'#7164ba');
+// Door panels are deliberately behind the sign plane and never cover text.
+leftDoor=addBox(root,.153,.148,.035,-.077,.012,.066,'#6e61bb');rightDoor=addBox(root,.153,.148,.035,.077,.012,.066,'#6e61bb');
+addBox(leftDoor,.012,.105,.006,.052,0,.022,'#c8b8ff',.25);addBox(rightDoor,.012,.105,.006,-.052,0,.022,'#c8b8ff',.25);
+led=lamp(.245,.105,.145);
+upperRail=pipe([[0,.35,.04],[0,.28,.04]]);noRail=pipe([[0,-.11,.055],[0,-.21,.055],[-.33,-.21,.055],[-.33,-.32,.055]]);yesRail=pipe([[0,-.11,.055],[0,-.21,.055],[.33,-.21,.055],[.33,-.32,.055]]);
+// Fixed path labels: outside the moving token's path.
+noSign=sign(root,-.33,-.155,.08,.135,.061);yesSign=sign(root,.33,-.155,.08,.135,.061);
+noPod=pod(-.33);yesPod=pod(.33);
+// Luminous data capsule. No duplicate text that can obscure the result.
+token=new T.Group();const core=new T.Mesh(new T.SphereGeometry(.033,24,16),material('#9af2ff',.85));token.add(core);const halo=new T.Mesh(new T.TorusGeometry(.045,.005,10,28),new T.MeshBasicMaterial({color:'#6adfff'}));token.add(halo);root.add(token);
+ready=true;render(false);requestAnimationFrame(tick);}
+function tick(now){if(motion){const p=Math.min(1,(now-motion.start)/motion.duration),n=p*(motion.path.length-1),i=Math.min(motion.path.length-2,Math.floor(n));token.position.lerpVectors(motion.path[i],motion.path[i+1],n-i);if(p>=1)motion=null;}if(gateMotion){const p=Math.min(1,(now-gateMotion.start)/500),v=gateMotion.from+(gateMotion.to-gateMotion.from)*(p*p*(3-2*p));leftDoor.position.x=-v;rightDoor.position.x=v;if(p>=1)gateMotion=null;}requestAnimationFrame(tick);}
+function slide(open,animate){const v=open?.145:.077;if(animate)gateMotion={start:performance.now(),from:Math.abs(leftDoor.position.x),to:v};else{gateMotion=null;leftDoor.position.x=-v;rightDoor.position.x=v;}}
+function move(points,duration){motion={path:points.map(p=>new T.Vector3(...p)),start:performance.now(),duration};token.position.copy(motion.path[0]);}
+function render(animate=true){if(!ready)return;const s=logic(grade,step),branch=s.pass?1:-1,col=s.pass?C.green:C.red;inputSign([{t:'الدرجة المدخلة',y:.25,s:.23,c:'#a8e8fa'},{t:String(grade),y:.70,s:.49,dir:'ltr'}],C.blue);decisionSign([{t:'بوابة القرار',y:.20,s:.20,c:'#ddceff'},{t:'grade >= 50',y:.53,s:.28,dir:'ltr'},{t:s.checked?(s.pass?'الشرط صحيح':'الشرط خطأ'):'في انتظار الدرجة',y:.83,s:.18,c:s.checked?col:'#c9c5df'}],s.checked?col:C.violet,'#24264e');
+lightRail(upperRail,s.checked,C.blue);lightRail(noRail,s.route&&!s.pass,C.red);lightRail(yesRail,s.route&&s.pass,C.green);noSign([{t:'لا',y:.5,s:.55,c:s.route&&!s.pass?C.red:'#c6d2dd'}],s.route&&!s.pass?C.red:C.off);yesSign([{t:'نعم',y:.5,s:.55,c:s.route&&s.pass?C.green:'#c6d2dd'}],s.route&&s.pass?C.green:C.off);podPaint(noPod,'راسب',s.done&&!s.pass,C.red);podPaint(yesPod,'ناجح',s.done&&s.pass,C.green);switchLamp(led,s.checked,col);slide(s.checked,animate);motion=null;
+const pos=[[0,.325,.135],[0,.012,.15],[branch*.33,-.22,.12],[branch*.33,-.315,.12]];token.visible=step<3||animate;token.children[0].material.color.set(s.route?col:C.blue);token.children[0].material.emissive.set(s.route?col:C.blue);token.children[1].material.color.set(s.route?col:C.blue);
+if(animate&&step===1){move([pos[0],[0,.28,.14],[0,.10,.15],pos[1]],850);}else if(animate&&step===2){move([pos[1],[0,-.11,.12],[0,-.21,.12],pos[2]],1000);}else if(animate&&step===3){move([pos[2],pos[3]],420);}else token.position.set(...pos[step]);
+$('stage').textContent=[`١ • قراءة الدرجة: ${grade}`,`٢ • اختبار الشرط: ${s.pass?'صحيح':'خطأ'}`,`٣ • اختيار مسار ${s.pass?'نعم':'لا'}`,`٤ • النتيجة: ${s.pass?'ناجح':'راسب'}`][step];$('stage').style.borderInlineStartColor=s.route?col:C.blue;document.querySelectorAll('[data-grade]').forEach(b=>b.classList.toggle('selected',Number(b.dataset.grade)===grade));enable();}
+function enable(){$('play').disabled=!found||!ready;$('next').disabled=!found||!ready||step>=3;$('reset').disabled=!found||!ready;}
+function stop(){clearTimeout(timer);timer=null;motion=null;gateMotion=null;}
+function read(){const raw=$('grade').value,n=Number(raw);if(!raw.trim()||!Number.isInteger(n)||n<0||n>100){$('stage').textContent='أدخل درجة صحيحة من 0 إلى 100.';return false;}grade=n;return true;}
+function reset(){stop();if(read()){step=0;render(false);}}$('grade').addEventListener('input',reset);document.querySelectorAll('[data-grade]').forEach(b=>b.onclick=()=>{$('grade').value=b.dataset.grade;reset();});$('reset').onclick=reset;
+$('next').onclick=()=>{if(!found||!read())return;stop();step=Math.min(3,step+1);render();};$('play').onclick=()=>{if(!found||!read())return;stop();step=0;render(false);const advance=()=>{if(!found||step>=3)return;step++;render();if(step<3)timer=setTimeout(advance,1600);};timer=setTimeout(advance,850);};$('zoom').oninput=()=>{const z=Number($('zoom').value);$('zoomValue').textContent=z.toFixed(1)+'×';if(root)root.scale.setScalar(z);};
+anchor.addEventListener('targetFound',()=>{found=true;$('tracking').textContent='تم التعرف على البطاقة • غيّر الدرجة وتوقّع النتيجة';render(false);enable();});anchor.addEventListener('targetLost',()=>{found=false;stop();enable();$('tracking').textContent='أعد توجيه الكاميرا إلى بطاقة الدرس';});scene.addEventListener('loaded',build);if(scene.hasLoaded)build();scene.addEventListener('arReady',()=>{$('startBox').hidden=true;$('tracking').textContent='وجّه الكاميرا إلى بطاقة الدرس';});scene.addEventListener('arError',()=>{$('startBox').hidden=false;$('start').disabled=false;$('err').textContent='تعذر تشغيل الكاميرا أو تحميل البطاقة.';});$('start').onclick=async()=>{const b=$('start');b.disabled=true;$('err').textContent='جارٍ تشغيل الكاميرا…';try{if(!isSecureContext)throw Error('HTTPS');const r=await fetch('./targets.mind');if(!r.ok)throw Error('targets.mind');const sys=scene.systems['mindar-image-system'];if(!sys)throw Error('MindAR');await sys.start();}catch(e){$('err').textContent='تعذر التشغيل: '+e.message+' — تحققي من إذن الكاميرا والاتصال وملف البطاقة.';b.disabled=false;}};
+})();
+</script></body></html>
